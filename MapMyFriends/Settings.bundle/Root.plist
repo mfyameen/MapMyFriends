@@ -9,6 +9,8 @@
 			<string>PSGroupSpecifier</string>
 			<key>Title</key>
 			<string>Pin Behavior</string>
+			<key>FooterText</key>
+			<string>When on, tapping a pin opens the contact in the Contacts app. When off, shows Call / Message options.</string>
 		</dict>
 		<dict>
 			<key>Type</key>
@@ -19,14 +21,14 @@
 			<string>open_contact_on_pin_tap</string>
 			<key>DefaultValue</key>
 			<false/>
-			<key>FooterText</key>
-			<string>When on, tapping a pin opens the contact in the Contacts app. When off, shows Call / Message options.</string>
 		</dict>
 		<dict>
 			<key>Type</key>
 			<string>PSGroupSpecifier</string>
 			<key>Title</key>
 			<string>Display</string>
+			<key>FooterText</key>
+			<string>When on, hides the mapping progress banner and error messages during geocoding.</string>
 		</dict>
 		<dict>
 			<key>Type</key>
@@ -37,8 +39,6 @@
 			<string>hide_geocoding_toasts</string>
 			<key>DefaultValue</key>
 			<true/>
-			<key>FooterText</key>
-			<string>When on, hides the mapping progress banner and error messages during geocoding.</string>
 		</dict>
 	</array>
 	<key>StringsTable</key>

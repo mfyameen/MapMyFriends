@@ -39,7 +39,9 @@ class GeocodingManager {
 
     var onContactResolved: ((MappedContact) -> Void)?
     var onProgress: ((Int, Int) -> Void)?
-    /// Called when all geocoding is finished. Parameter is the number of addresses that failed to geocode.
+    /// Called when all geocoding is finished. Parameter is the number of addresses that failed
+    /// to geocode this run, not counting ones skipped as already known not to exist: those
+    /// are retried with every contact edit and would re-announce the same failures each time.
     var onComplete: ((Int) -> Void)?
     /// Called immediately before `onComplete` with the full breakdown of the run.
     var onSummary: ((Summary) -> Void)?
@@ -195,7 +197,7 @@ class GeocodingManager {
     private func finish() {
         logSummary()
         onSummary?(summary)
-        onComplete?(summary.failed)
+        onComplete?(summary.failed - summary.skippedNotFound)
     }
 
     private func logSummary() {

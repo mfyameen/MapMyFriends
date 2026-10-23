@@ -155,4 +155,37 @@ struct ContactDifferTests {
 
         #expect(result.toRemoveIndices.sorted() == [0, 1, 2])
     }
+
+    // MARK: - Same address listed twice
+
+    @Test func deletingOneOfTwoIdenticalAddressesRemovesOnePin() {
+        // Matched as sets, both pins had one identity: deleting a copy removed neither.
+        let addresses = [makeAddress(id: "1", address: "A")]
+        let existing = [makeContact(id: "1", address: "A"), makeContact(id: "1", address: "A")]
+
+        let result = ContactDiffer.diff(newAddresses: addresses, existing: existing)
+
+        #expect(result.toRemoveIndices.count == 1)
+        #expect(result.toAdd.isEmpty)
+    }
+
+    @Test func addingASecondIdenticalAddressAddsOnePin() {
+        let addresses = [makeAddress(id: "1", address: "A"), makeAddress(id: "1", address: "A")]
+        let existing = [makeContact(id: "1", address: "A")]
+
+        let result = ContactDiffer.diff(newAddresses: addresses, existing: existing)
+
+        #expect(result.toRemoveIndices.isEmpty)
+        #expect(result.toAdd.count == 1)
+    }
+
+    @Test func identicalAddressesThatAreAllStillThereChangeNothing() {
+        let addresses = [makeAddress(id: "1", address: "A"), makeAddress(id: "1", address: "A")]
+        let existing = [makeContact(id: "1", address: "A"), makeContact(id: "1", address: "A")]
+
+        let result = ContactDiffer.diff(newAddresses: addresses, existing: existing)
+
+        #expect(result.toRemoveIndices.isEmpty)
+        #expect(result.toAdd.isEmpty)
+    }
 }

@@ -22,26 +22,37 @@ enum ContactDiffer {
         newAddresses: [ContactsManager.RawContactAddress],
         existing: [MappedContact]
     ) -> DiffResult {
-        let newSet = Set(newAddresses.map {
+        let newKeys = newAddresses.map {
             Identity($0.contactID, $0.addressString, $0.fullName, $0.addressLabel, $0.phoneNumber, $0.thumbnailImageData)
-        })
+        }
         let existingKeys = existing.map {
             Identity($0.contactID, $0.addressString, $0.fullName, $0.addressLabel, $0.phoneNumber, $0.thumbnailImageData)
         }
-        let existingSet = Set(existingKeys)
 
+        // Matched one-for-one, not as sets: a contact can list the same address twice, and
+        // deleting one copy must remove one of its two pins.
+        var unclaimedNew = counts(of: newKeys)
         let toRemoveIndices = existingKeys.enumerated().compactMap { index, key in
-            newSet.contains(key) ? nil : index
+            claim(key, from: &unclaimedNew) ? nil : index
         }
 
-        let toAdd = newAddresses.filter { address in
-            !existingSet.contains(Identity(
-                address.contactID, address.addressString, address.fullName,
-                address.addressLabel, address.phoneNumber, address.thumbnailImageData
-            ))
+        var unclaimedExisting = counts(of: existingKeys)
+        let toAdd = zip(newAddresses, newKeys).compactMap { address, key in
+            claim(key, from: &unclaimedExisting) ? nil : address
         }
 
         return DiffResult(toRemoveIndices: toRemoveIndices, toAdd: toAdd)
+    }
+
+    private static func counts(of keys: [Identity]) -> [Identity: Int] {
+        keys.reduce(into: [:]) { $0[$1, default: 0] += 1 }
+    }
+
+    /// Takes one `key` from the pool, if any are left.
+    private static func claim(_ key: Identity, from pool: inout [Identity: Int]) -> Bool {
+        guard let count = pool[key], count > 0 else { return false }
+        pool[key] = count - 1
+        return true
     }
 
     /// Everything a pin displays. Equality compares the photo bytes in full.

@@ -80,7 +80,9 @@ private struct Session {
         cached: [String] = [],
         geocoder: MockGeocoder? = nil,
         deliversLater: Bool = false,
-        limitedAccess: Bool = false
+        limitedAccess: Bool = false,
+        lookups: AddressGeocoding? = nil,
+        hidesToasts: Bool = true
     ) {
         cache = MockCacheManager()
         for street in cached { cache.storeSuccess(street) }
@@ -92,9 +94,11 @@ private struct Session {
         location = FakeLocation()
         controller = MapViewController(
             contacts: contacts,
-            geocoding: GeocodingManager(cache: cache, geocoder: geocoder, requestDelay: 0, rateLimitBackoff: 0, throttledRequestDelay: 0),
+            // `lookups` stands in for `geocoder` when a test needs answers to arrive later.
+            geocoding: GeocodingManager(cache: cache, geocoder: lookups ?? geocoder, requestDelay: 0, rateLimitBackoff: 0, throttledRequestDelay: 0),
             location: location,
-            contactChangeDebounceInterval: 0
+            contactChangeDebounceInterval: 0,
+            hidesGeocodingToasts: { hidesToasts }
         )
     }
 
@@ -485,5 +489,85 @@ struct MapViewControllerTests {
         try await settle()
 
         #expect(session.contacts.fetchCount == 1)
+    }
+
+    @Test func deniedRefreshKeepsThePinsAndSaysAccessIsOff() async throws {
+        let session = Session(fetches: [.success([address("a")]), .denied], cached: ["a"])
+        session.launch()
+
+        NotificationCenter.default.post(name: .CNContactStoreDidChange, object: nil)
+        try await settle()
+
+        #expect(session.pinnedAddresses == ["a"], "Losing access says nothing about what's in Contacts")
+        #expect(session.cache.storage.keys.sorted() == ["a"])
+        #expect(session.controller.emptyState == .accessDenied)
+    }
+
+    // Progress banner
+
+    @Test func progressBannerFollowsARun() {
+        let lookups = ManualGeocoder()
+        let session = Session(fetches: [.success([address("a"), address("b")])], lookups: lookups, hidesToasts: false)
+        session.launch()
+
+        lookups.succeed("a")
+        #expect(session.controller.isShowingProgressBanner)
+
+        lookups.succeed("b")
+        #expect(!session.controller.isShowingProgressBanner)
+    }
+
+    @Test func progressBannerIsHiddenWhenSettingsSayHide() {
+        let lookups = ManualGeocoder()
+        let session = Session(fetches: [.success([address("a"), address("b")])], lookups: lookups, hidesToasts: true)
+        session.launch()
+
+        lookups.succeed("a")
+
+        #expect(!session.controller.isShowingProgressBanner)
+    }
+
+    @Test func progressBannerGoesAwayWhenARefreshCancelsTheRun() async throws {
+        // A cancelled run never completes. When the refresh that cancelled it had nothing
+        // to look up (the contacts being mapped were deleted), the banner stayed up for good.
+        let lookups = ManualGeocoder()
+        let session = Session(
+            fetches: [.success([]), .success([address("a"), address("b")]), .success([])],
+            lookups: lookups,
+            hidesToasts: false
+        )
+        session.launch()
+
+        NotificationCenter.default.post(name: .CNContactStoreDidChange, object: nil)
+        try await settle()
+        lookups.succeed("a")
+        #expect(session.controller.isShowingProgressBanner, "Mapping 1 of 2")
+
+        NotificationCenter.default.post(name: .CNContactStoreDidChange, object: nil)
+        try await settle()
+
+        #expect(session.pinnedAddresses.isEmpty)
+        #expect(!session.controller.isShowingProgressBanner)
+    }
+
+    @Test func contactDeletedWhileItsLookupIsPendingNeverGetsAPin() async throws {
+        let lookups = ManualGeocoder()
+        let session = Session(
+            fetches: [.success([]), .success([address("a"), address("b")]), .success([address("b")])],
+            lookups: lookups
+        )
+        session.launch()
+        NotificationCenter.default.post(name: .CNContactStoreDidChange, object: nil)
+        try await settle()
+        #expect(lookups.pendingAddresses == ["a"])
+
+        // "a" is deleted while Apple Maps is still answering for it.
+        NotificationCenter.default.post(name: .CNContactStoreDidChange, object: nil)
+        try await settle()
+        lookups.succeed("a")
+        lookups.succeed("b")
+
+        #expect(session.pinnedAddresses == ["b"], "The late answer for the deleted contact is dropped")
+        #expect(lookups.requestedAddresses.filter { $0 == "b" }.count == 1, "b is looked up once, by the new run")
     }
 }

@@ -21,6 +21,8 @@ class MapViewController: UIViewController {
     private let locationManager: LocationProviding
     private let contactsManager: ContactFetching
     private let geocodingManager: GeocodingManager
+    /// The "Hide Mapping Progress" setting; tests pass their own instead of sharing UserDefaults.
+    private let hidesGeocodingToasts: () -> Bool
 
     private var progressBanner: UIView?
     private var progressLabel: UILabel?
@@ -71,6 +73,9 @@ class MapViewController: UIViewController {
     /// Whether the "N not on the map" button is showing.
     var isShowingUnmappedButton: Bool { !unmappedButton.isHidden }
 
+    /// Whether the "Mapping N of M contacts" banner is up (or fading in).
+    var isShowingProgressBanner: Bool { progressBanner != nil }
+
     /// Location is asked for once, after the first complete contacts load, so the prompt
     /// doesn't land on top of the Contacts one.
     private var hasRequestedLocation = false
@@ -88,11 +93,13 @@ class MapViewController: UIViewController {
         contacts: ContactFetching? = nil,
         geocoding: GeocodingManager? = nil,
         location: LocationProviding? = nil,
-        contactChangeDebounceInterval: TimeInterval = 1.0
+        contactChangeDebounceInterval: TimeInterval = 1.0,
+        hidesGeocodingToasts: (() -> Bool)? = nil
     ) {
         self.contactsManager = contacts ?? ContactsManager()
         self.geocodingManager = geocoding ?? GeocodingManager()
         self.locationManager = location ?? CLLocationManager()
+        self.hidesGeocodingToasts = hidesGeocodingToasts ?? { FeatureFlags.hideGeocodingToasts }
         self.contactChangeDebounceInterval = contactChangeDebounceInterval
         super.init(nibName: nil, bundle: nil)
     }
@@ -271,6 +278,9 @@ class MapViewController: UIViewController {
     private func refreshContacts() {
         isRefreshing = true
         geocodingManager.cancel()
+        // A cancelled run never completes, so nothing else would take its banner down. If this
+        // refresh starts a new run, that run puts one back up.
+        hideProgressBanner()
 
         contactsManager.requestAccessAndFetch { [weak self] result in
             guard let self else { return }
@@ -345,8 +355,8 @@ class MapViewController: UIViewController {
         }
 
         geocodingManager.onProgress = { [weak self] completed, total in
-            guard !FeatureFlags.hideGeocodingToasts else { return }
-            self?.updateProgressBanner(completed: completed, total: total)
+            guard let self, !self.hidesGeocodingToasts() else { return }
+            self.updateProgressBanner(completed: completed, total: total)
         }
 
         geocodingManager.onComplete = { [weak self] failedCount in
@@ -355,7 +365,7 @@ class MapViewController: UIViewController {
             self.centerOnAnnotationsIfNeeded()
             // The pins are on the map now, so the location prompt has context.
             self.requestLocationIfNeeded()
-            if failedCount > 0, !FeatureFlags.hideGeocodingToasts {
+            if failedCount > 0, !self.hidesGeocodingToasts() {
                 self.showGeocodingFailureBanner(count: failedCount)
             }
 
@@ -551,12 +561,14 @@ class MapViewController: UIViewController {
 
     private func hideProgressBanner() {
         guard let banner = progressBanner else { return }
+        // Let go now, not after the fade: progress from a run starting meanwhile would otherwise
+        // update this fading banner and then vanish with it.
+        progressBanner = nil
+        progressLabel = nil
         UIView.animate(withDuration: 0.25, animations: {
             banner.alpha = 0
         }, completion: { _ in
             banner.removeFromSuperview()
-            self.progressBanner = nil
-            self.progressLabel = nil
         })
     }
 

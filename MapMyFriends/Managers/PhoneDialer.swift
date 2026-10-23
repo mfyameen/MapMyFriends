@@ -34,21 +34,7 @@ enum PhoneDialer {
     ///   extension's digits, or `nil` when there's nothing dialable.
     private static func parse(_ phone: String) -> (main: String, ext: String?)? {
         let lower = phone.lowercased()
-        var mainPart = Substring(lower)
-        var extPart: Substring?
-
-        // The first marker that comes after at least one digit starts the extension;
-        // "x" inside a vanity word like "1-800-XFINITY" isn't one because letters follow it.
-        for marker in extensionMarkers {
-            guard let range = lower.range(of: marker) else { continue }
-            let before = lower[..<range.lowerBound]
-            let after = lower[range.upperBound...].trimmingCharacters(in: .whitespaces)
-            guard before.contains(where: { asciiDigit($0) != nil }),
-                  let first = after.first, asciiDigit(first) != nil else { continue }
-            mainPart = before
-            extPart = Substring(after)
-            break
-        }
+        let (mainPart, extPart) = splitExtension(lower)
 
         // Letters only count inside something that's already a number ("1-800-FLOWERS"),
         // or text like "n/a" would dial 62.
@@ -56,6 +42,31 @@ enum PhoneDialer {
         let main = dialable(mainPart, keepsLeadingPlus: true)
         let ext = extPart.map { dialable($0, keepsLeadingPlus: false) }.flatMap { $0.isEmpty ? nil : $0 }
         return (main, ext)
+    }
+
+    /// Splits at the leftmost marker that comes after at least one digit and before the
+    /// extension's first digit, or ends the string. Every occurrence counts, not just a
+    /// marker's first: the "x" in "1-800-XFINITY x123" isn't one (letters follow it), but the
+    /// later one is.
+    private static func splitExtension(_ lower: String) -> (main: Substring, ext: Substring?) {
+        var index = lower.startIndex
+        while index < lower.endIndex {
+            let rest = lower[index...]
+            for marker in extensionMarkers where rest.hasPrefix(marker) {
+                let before = lower[..<index]
+                // Repeated pauses (",,") and punctuation ("ext: 12") sit between marker and digits.
+                let after = rest.dropFirst(marker.count).drop { $0.isWhitespace || ",;#.:".contains($0) }
+                guard before.contains(where: { asciiDigit($0) != nil }) else { continue }
+                // A word marker starts its own word: the "x" of "1-800-FLEX" is part of the number.
+                if marker.first?.isLetter == true, before.last?.isLetter == true { continue }
+                // A marker with nothing after it ends the number; its letters aren't digits to dial.
+                if after.isEmpty { return (before, nil) }
+                guard let first = after.first, asciiDigit(first) != nil else { continue }
+                return (before, after)
+            }
+            index = lower.index(after: index)
+        }
+        return (Substring(lower), nil)
     }
 
     /// ASCII digits from any script, keypad digits for letters, and "+" only up front.

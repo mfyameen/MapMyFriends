@@ -1,7 +1,7 @@
 # MapMyFriends — Test Plan
 
 ## Overview
-The project has 275 tests in the `MapMyFriendsTests` target using the Swift Testing framework (Xcode 26). Every test runs offline — no test contacts Apple's geocoding service, and the host app shows a blank screen under tests (`AppEnvironment.isRunningTests`) instead of loading contacts. Most run synchronously; `pendingStepFromCancelledRunDoesNotResume` and the refresh/foreground tests in `MapViewControllerTests` wait briefly for real main-queue scheduling. UI tests are deferred since the app is single-screen and behavior is best validated manually per the testing checklist in `archive/plan.MD`.
+The project has 299 tests in the `MapMyFriendsTests` target using the Swift Testing framework (Xcode 26). Every test runs offline — no test contacts Apple's geocoding service, and the host app shows a blank screen under tests (`AppEnvironment.isRunningTests`) instead of loading contacts. Most run synchronously; `pendingStepFromCancelledRunDoesNotResume` and the refresh/foreground tests in `MapViewControllerTests` wait briefly for real main-queue scheduling. UI tests are deferred since the app is single-screen and behavior is best validated manually per the testing checklist in `archive/plan.MD`.
 
 ## Testability Architecture (implemented)
 The following patterns enable isolated, deterministic testing:
@@ -208,9 +208,19 @@ From the second bug sweep, each written to fail first.
 - **Callout text**: the subtitle is one line with the city kept (callouts dropped everything after the first line break)
 - **Shared addresses**: contacts at the same address are geocoded once and all get pins; a failed shared address reports every contact; progress counts contacts, not lookups
 - **Cache saves**: forgetting nothing doesn't rewrite the cache file; the real cache reports how many entries it dropped
-- **Phone links**: formatted numbers; extensions dialed after a pause and dropped for Messages; vanity letters on the keypad; non-Latin digits converted; "+" only up front; nothing dialable gives no link
+- **Phone links**: formatted numbers; extensions dialed after a pause and dropped for Messages; vanity letters on the keypad; non-Latin digits converted; "+" only up front; nothing dialable gives no link. Third sweep: repeated pauses (",,") and "ext:" start the extension; a real marker after a vanity word ("1-800-XFINITY x123") is found; a trailing "ext" isn't dialed; vanity numbers ending in marker letters ("1-800-FLEX") are dialed in full
 
-`MapViewControllerTests` also covers: denied access leaves an "access is off" card behind the alert; a stale cached fix isn't used and updates continue; the newest fix in a batch is used; a location denial stops updates; the foreground doesn't refetch just for addresses Apple Maps can't find.
+`MapViewControllerTests` also covers: denied access leaves an "access is off" card behind the alert; a stale cached fix isn't used and updates continue; the newest fix in a batch is used; a location denial stops updates; the foreground doesn't refetch just for addresses Apple Maps can't find. Third sweep: a denied refresh keeps the pins and shows the card; the progress banner follows a run, respects the setting, and goes away when a refresh cancels the run with nothing left to look up; a contact deleted while its lookup is pending never gets a pin.
+
+### 20a. Third Sweep Tests (`ThirdSweepTests.swift`)
+From the third review; the toast and Settings footer tests were written to fail first.
+- **Failure toast**: addresses skipped as already known not to exist aren't announced again on every contact edit; fresh failures still are
+- **Saving progress**: long runs save every 10 lookups and at the end
+- **Reading contacts**: an unlabeled address is "Other"; a mobile or iPhone number is preferred, otherwise the first; no phone is `nil`
+- **Bundled configuration**: Settings footers sit on groups (iOS ignores them on toggles); toggle keys and defaults match `FeatureFlags`; the privacy manifest declares UserDefaults reason CA92.1
+- **MapKit answers**: no result and no error is a failure, not a pin
+
+`ContactDifferTests` also covers a contact listing the same address twice: deleting one copy removes one pin, adding one adds one.
 
 ### 21. Cache Persistence Integration (`CacheIntegrationTests.swift`)
 End-to-end test using a real temp file (no mocks).

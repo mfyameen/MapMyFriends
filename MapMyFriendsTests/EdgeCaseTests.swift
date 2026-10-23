@@ -155,6 +155,29 @@ struct PhoneDialerTests {
         #expect(PhoneDialer.callURL(for: "555 123 4567;89")?.absoluteString == "tel:5551234567,89")
     }
 
+    @Test func pausesTypedInContactsStartTheExtension() {
+        // Contacts' "Add Pause" types a comma; two in a row ran the extension into the number.
+        #expect(PhoneDialer.callURL(for: "555-1234,,12")?.absoluteString == "tel:5551234,12")
+        #expect(PhoneDialer.callURL(for: "555-1234 ext: 12")?.absoluteString == "tel:5551234,12")
+    }
+
+    @Test func extensionAfterALetterNumberIsStillFound() {
+        // Only the first "x" was looked at: the one in "XFINITY" ruled out the real marker.
+        #expect(PhoneDialer.callURL(for: "1-800-XFINITY x123")?.absoluteString == "tel:18009346489,123")
+        #expect(PhoneDialer.callURL(for: "1-800-NEXT-DAY ext 5")?.absoluteString == "tel:18006398329,5")
+    }
+
+    @Test func markerWithNothingAfterItIsNotDialed() {
+        // "ext" with no digits after it was keypad-converted onto the end: 5551234398.
+        #expect(PhoneDialer.callURL(for: "555-1234 ext")?.absoluteString == "tel:5551234")
+        #expect(PhoneDialer.callURL(for: "555-1234 x")?.absoluteString == "tel:5551234")
+    }
+
+    @Test func letterNumbersEndingInAMarkerAreDialedInFull() {
+        #expect(PhoneDialer.callURL(for: "1-800-FLEX")?.absoluteString == "tel:18003539")
+        #expect(PhoneDialer.callURL(for: "1-800-NEXT")?.absoluteString == "tel:18006398")
+    }
+
     @Test func messagesGoToTheMainNumberOnly() {
         #expect(PhoneDialer.messageURL(for: "555-1234 ext. 12")?.absoluteString == "sms:5551234")
     }

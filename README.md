@@ -142,7 +142,7 @@ MapMyFriends/
 
 ## Tests
 
-The project includes 275 tests using the Swift Testing framework. No test reaches Apple's geocoding service: anything that can trigger a geocode is wired to `MockGeocoder`, which answers synchronously, and the app itself stays idle while it hosts the tests, so the whole suite runs offline.
+The project includes 299 tests using the Swift Testing framework. No test reaches Apple's geocoding service: anything that can trigger a geocode is wired to `MockGeocoder`, which answers synchronously, and the app itself stays idle while it hosts the tests, so the whole suite runs offline.
 
 ```
 MapMyFriendsTests/

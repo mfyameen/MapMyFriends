@@ -76,8 +76,10 @@ class MapViewController: UIViewController {
     /// Whether the "Mapping N of M contacts" banner is up (or fading in).
     var isShowingProgressBanner: Bool { progressBanner != nil }
 
-    /// Location is asked for once, after the first complete contacts load, so the prompt
-    /// doesn't land on top of the Contacts one.
+    /// Location is asked for once: as soon as the first lookup finishes, so the prompt doesn't
+    /// land on top of the Contacts one and there's something on the map to explain it. Not at
+    /// the end of the run, which on first launch can be minutes away. Tapping the location
+    /// button asks straight away.
     private var hasRequestedLocation = false
 
     /// The user moved the map by hand; from now on it never moves on its own.
@@ -339,9 +341,12 @@ class MapViewController: UIViewController {
 
     private func setupGeocodingCallbacks() {
         geocodingManager.onContactResolved = { [weak self] mappedContact in
+            guard let self else { return }
             let annotation = ContactAnnotation(mappedContact: mappedContact)
-            self?.mapView.addAnnotation(annotation)
-            self?.unmappedByKey["\(mappedContact.contactID)|\(mappedContact.addressString)"] = nil
+            self.mapView.addAnnotation(annotation)
+            self.unmappedByKey["\(mappedContact.contactID)|\(mappedContact.addressString)"] = nil
+            // A pin is on the map, so the location prompt has context.
+            self.requestLocationIfNeeded()
         }
 
         geocodingManager.onSummary = { [weak self] summary in
@@ -355,7 +360,11 @@ class MapViewController: UIViewController {
         }
 
         geocodingManager.onProgress = { [weak self] completed, total in
-            guard let self, !self.hidesGeocodingToasts() else { return }
+            guard let self else { return }
+            // Also when the first lookup found nothing: waiting for a pin could mean waiting
+            // for the whole run.
+            self.requestLocationIfNeeded()
+            guard !self.hidesGeocodingToasts() else { return }
             self.updateProgressBanner(completed: completed, total: total)
         }
 
@@ -363,7 +372,8 @@ class MapViewController: UIViewController {
             guard let self else { return }
             self.hideProgressBanner()
             self.centerOnAnnotationsIfNeeded()
-            // The pins are on the map now, so the location prompt has context.
+            // Normally already asked during the run; this covers a run with nothing to look up
+            // and no pins, such as every address being one Apple Maps couldn't find last time.
             self.requestLocationIfNeeded()
             if failedCount > 0, !self.hidesGeocodingToasts() {
                 self.showGeocodingFailureBanner(count: failedCount)
@@ -642,11 +652,44 @@ class MapViewController: UIViewController {
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         present(alert, animated: true)
     }
+
+    private func showLocationOffAlert() {
+        let alert = UIAlertController(
+            title: "Location Is Off",
+            message: "To see where you are on the map, allow Location for Map My Friends in Settings.",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "Not Now", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Open Settings", style: .default) { _ in
+            if let url = URL(string: UIApplication.openSettingsURLString) {
+                UIApplication.shared.open(url)
+            }
+        })
+        present(alert, animated: true)
+    }
 }
 
 // MARK: - MKMapViewDelegate
 
 extension MapViewController: MKMapViewDelegate {
+
+    /// The location button only follows a location the app already has. Without permission it
+    /// spins forever, so ask for it, or say where to turn it on.
+    func mapView(_ mapView: MKMapView, didChange mode: MKUserTrackingMode, animated: Bool) {
+        guard mode != .none else { return }
+        switch locationManager.authorizationStatus {
+        case .notDetermined:
+            requestLocationIfNeeded()
+        case .denied, .restricted:
+            mapView.setUserTrackingMode(.none, animated: false)
+            // Don't stack on top of a contact card or another alert.
+            if presentedViewController == nil {
+                showLocationOffAlert()
+            }
+        default:
+            break
+        }
+    }
 
     func mapView(_ mapView: MKMapView, viewFor annotation: any MKAnnotation) -> MKAnnotationView? {
         ContactPinViews.view(for: annotation, in: mapView)
@@ -815,9 +858,16 @@ extension MapViewController: CLLocationManagerDelegate {
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        switch manager.authorizationStatus {
+        // The injected manager, not `manager`, so tests can set the status.
+        switch locationManager.authorizationStatus {
         case .authorizedWhenInUse, .authorizedAlways:
             locationManager.startUpdatingLocation()
+        case .denied, .restricted:
+            // Tapped the location button, then Don't Allow: no location is coming, so stop
+            // its spinner. They just chose this, so no alert.
+            if mapView.userTrackingMode != .none {
+                mapView.setUserTrackingMode(.none, animated: false)
+            }
         default:
             break
         }

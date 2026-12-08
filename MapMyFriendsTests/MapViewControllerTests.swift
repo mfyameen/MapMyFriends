@@ -47,6 +47,7 @@ private final class FakeContacts: ContactFetching {
 private final class FakeLocation: LocationProviding {
     weak var delegate: (any CLLocationManagerDelegate)?
     var location: CLLocation?
+    var authorizationStatus: CLAuthorizationStatus = .notDetermined
     private(set) var authorizationRequests = 0
     private(set) var startCount = 0
     private(set) var stopCount = 0
@@ -286,6 +287,125 @@ struct MapViewControllerTests {
 
         try await settle()
         #expect(session.location.authorizationRequests == 1)
+    }
+
+    // On first launch nothing is cached and Apple throttles lookups, so a full run takes
+    // minutes. The prompt waited for all of it: 253 s for 160 addresses in the simulator.
+
+    @Test func locationIsAskedForOnceTheFirstPinIsPlacedNotWhenTheRunFinishes() {
+        let lookups = ManualGeocoder()
+        let session = Session(fetches: [.success([address("a"), address("b")])], lookups: lookups)
+        session.launch()
+        #expect(session.location.authorizationRequests == 0, "Nothing on the map yet")
+
+        lookups.succeed("a")
+
+        #expect(lookups.pendingAddresses == ["b"], "The run is still going")
+        #expect(session.location.authorizationRequests == 1)
+    }
+
+    @Test func aFirstLookupThatFailsStillLetsLocationBeAskedFor() {
+        let lookups = ManualGeocoder()
+        let session = Session(fetches: [.success([address("nowhere"), address("b")])], lookups: lookups)
+        session.launch()
+
+        lookups.complete("nowhere", with: .notFound)
+
+        #expect(lookups.pendingAddresses == ["b"])
+        #expect(session.location.authorizationRequests == 1, "Waiting for a pin would wait for the whole run")
+    }
+
+    // The location button
+
+    @Test func tappingTheLocationButtonBeforeBeingAskedShowsThePrompt() {
+        // MKUserTrackingButton can't ask for permission itself: it just spun.
+        let lookups = ManualGeocoder()
+        let session = Session(fetches: [.success([address("a")])], lookups: lookups)
+        session.launch()
+        #expect(session.location.authorizationRequests == 0)
+
+        session.controller.mapView.setUserTrackingMode(.follow, animated: false)
+
+        #expect(session.location.authorizationRequests == 1)
+        #expect(session.controller.mapView.userTrackingMode == .follow, "Spins until the prompt is answered")
+    }
+
+    @Test func allowingLocationStartsUpdates() {
+        let session = Session(fetches: [.success([])])
+        session.launch()
+
+        session.location.authorizationStatus = .authorizedWhenInUse
+        session.controller.locationManagerDidChangeAuthorization(CLLocationManager())
+
+        #expect(session.location.startCount == 1)
+    }
+
+    @Test func denyingThePromptTheButtonShowedStopsItsSpinner() async throws {
+        let lookups = ManualGeocoder()
+        let session = Session(fetches: [.success([address("a")])], lookups: lookups)
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = session.controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil }
+        session.launch()
+        session.controller.mapView.setUserTrackingMode(.follow, animated: false)
+
+        session.location.authorizationStatus = .denied
+        session.controller.locationManagerDidChangeAuthorization(CLLocationManager())
+        try await settle()
+
+        #expect(session.controller.mapView.userTrackingMode == .none)
+        #expect(session.controller.presentedViewController == nil, "They just said no; no alert")
+    }
+
+    @Test func tappingTheLocationButtonWithoutContactsAccessStillAsks() {
+        // Denied Contacts skips the automatic prompt, but tapping the button is a clear request.
+        let session = Session(fetches: [.denied])
+        session.launch()
+
+        session.controller.mapView.setUserTrackingMode(.follow, animated: false)
+
+        #expect(session.location.authorizationRequests == 1)
+    }
+
+    @Test func tappingTheLocationButtonAfterDenyingExplainsHowToTurnItOn() async throws {
+        // It spun forever, with nothing saying Location was off.
+        let session = Session(fetches: [.success([address("a")])], cached: ["a"])
+        session.location.authorizationStatus = .denied
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = session.controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil }
+        session.launch()
+        try await settle()
+
+        session.controller.mapView.setUserTrackingMode(.follow, animated: false)
+        try await settle()
+
+        let alert = session.controller.presentedViewController as? UIAlertController
+        #expect(alert?.title == "Location Is Off")
+        #expect(alert?.actions.map(\.title) == ["Not Now", "Open Settings"])
+        #expect(session.controller.mapView.userTrackingMode == .none, "The button stops spinning")
+        session.controller.dismiss(animated: false)
+    }
+
+    @Test func tappingTheLocationButtonWhenAllowedShowsNoAlert() async throws {
+        let session = Session(fetches: [.success([address("a")])], cached: ["a"])
+        session.location.authorizationStatus = .authorizedWhenInUse
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = session.controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil }
+        session.launch()
+        try await settle()
+
+        session.controller.mapView.setUserTrackingMode(.follow, animated: false)
+        try await settle()
+
+        #expect(session.controller.presentedViewController == nil)
     }
 
     @Test func noLocationPromptWhenContactsAccessIsDenied() async throws {

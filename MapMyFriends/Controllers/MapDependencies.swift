@@ -18,6 +18,7 @@ extension ContactsManager: ContactFetching {}
 protocol LocationProviding: AnyObject {
     var delegate: (any CLLocationManagerDelegate)? { get set }
     var location: CLLocation? { get }
+    var authorizationStatus: CLAuthorizationStatus { get }
     func requestWhenInUseAuthorization()
     func startUpdatingLocation()
     func stopUpdatingLocation()

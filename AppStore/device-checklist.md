@@ -13,7 +13,8 @@ For a truly first-launch run, delete the app first so both permission prompts ap
 ## Checks
 
 **Permissions**
-- [ ] First launch asks for **Contacts only**. The Location prompt appears after the pins are on the map, not straight after the Contacts one.
+- [ ] First launch asks for **Contacts only**. The Location prompt follows a moment later, once the first pins appear, not at the end of mapping.
+- [ ] On a fresh install, tap the location button while contacts are still mapping: the Location prompt appears. After **Don't Allow**, tapping it again shows "Location Is Off" with Open Settings.
 - [ ] Choosing **Select Contacts** (limited access) with no address-bearing contacts shows the "No addresses in the contacts you shared" card. **Share More Contacts** opens Apple's picker; adding someone with an address makes their pin appear without relaunching. (This picker crashed in the simulator before a fix; it can't be tested any other way.)
 - [ ] Denying Contacts shows the alert, then the "Contacts access is off" card stays after dismissing it.
 
